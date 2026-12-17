@@ -32,7 +32,7 @@ from .config import settings
 def utcnow():
     return datetime.now(timezone.utc)
 
-async def run_once(db: Session, r):
+async def run_once(db: Session, redis_client):
         # Пропускаем цели, для которых ещё не наступило время следующей проверки.
     targets = db.execute(
         select(Target).where(Target.enabled.is_(True))
@@ -43,10 +43,10 @@ async def run_once(db: Session, r):
 
     sem = asyncio.Semaphore(20)
 
-    async def check_target(t: Target):
+    async def check_target(target: Target):
         async with sem:
             try:
-                result = await probe(t.url, t.timeout_ms)
+                result = await probe(target.url, target.timeout_ms)
             except Exception:
                 UPTIME_CHECKS_TOTAL.labels(result="failure").inc()
                 return
@@ -59,59 +59,59 @@ async def run_once(db: Session, r):
             UPTIME_CHECKS_TOTAL.labels(result="failure").inc()
 
         try:
-            c = Check(
-                target_id=t.id,
+            check_record = Check(
+                target_id=target.id,
                 ok=result["ok"],
                 status_code=result["status_code"],
                 latency_ms=result["latency_ms"],
                 error=result["error"],
             )
-            db.add(c)
+            db.add(check_record)
             db.commit()
-            db.refresh(c)
+            db.refresh(check_record)
         except Exception:
             db.rollback()
             UPTIME_WORKER_DB_ERRORS_TOTAL.inc()
             return
 
         payload = {
-            "target_id": t.id,
-            "ts": c.ts.isoformat(),
-            "ok": c.ok,
-            "status_code": c.status_code,
-            "latency_ms": c.latency_ms,
-            "error": c.error,
+            "target_id": target.id,
+            "ts": check_record.ts.isoformat(),
+            "ok": check_record.ok,
+            "status_code": check_record.status_code,
+            "latency_ms": check_record.latency_ms,
+            "error": check_record.error,
         }
 
         try:
-            cache_set_last(r, t.id, payload)
+            cache_set_last(redis_client, target.id, payload)
             UPTIME_CACHE_UPDATES_TOTAL.inc()
 
-            if c.ok:
-                failcount_reset(r, t.id)
+            if check_record.ok:
+                failcount_reset(redis_client, target.id)
                 UPTIME_FAILCOUNT_RESETS_TOTAL.inc()
             else:
-                failcount_inc(r, t.id)
+                failcount_inc(redis_client, target.id)
                 UPTIME_FAILCOUNT_INCREMENTS_TOTAL.inc()
         except Exception:
             UPTIME_WORKER_REDIS_ERRORS_TOTAL.inc()
 
-    async def delayed_check_target(t: Target, delay: float):
+    async def delayed_check_target(target: Target, delay: float):
         await asyncio.sleep(delay)
-        await check_target(t)
+        await check_target(target)
 
     await asyncio.gather(*[
-        delayed_check_target(t, i * 0.3)
-        for i, t in enumerate(targets)
+        delayed_check_target(target, i * 0.3)
+        for i, target in enumerate(targets)
     ])
 
 async def loop():
-    r = get_redis_master()
+    redis_client = get_redis_master()
     while True:
         started = time.perf_counter()
         db = SessionLocal()
         try:
-            await run_once(db, r)
+            await run_once(db, redis_client)
         finally:
             db.close()
 
