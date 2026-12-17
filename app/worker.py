@@ -37,7 +37,7 @@ def utcnow():
     return datetime.now(timezone.utc)
 
 async def run_once(db: Session, redis_client):
-        # Пропускаем цели, для которых ещё не наступило время следующей проверки.
+    # Проверяем только включённые цели.
     targets = db.execute(
         select(Target).where(Target.enabled.is_(True))
     ).scalars().all()
