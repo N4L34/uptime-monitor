@@ -12,4 +12,3 @@ data:
   TTL_LAST_STATUS_SEC: {{ .Values.config.ttlLastStatusSec | quote }}
   TTL_FAILCOUNT_SEC: {{ .Values.config.ttlFailcountSec | quote }}
   WORKER_TICK_SEC: {{ .Values.config.workerTickSec | quote }}
-  DEFAULT_SLOW_THRESHOLD_MS: {{ .Values.config.defaultSlowThresholdMs | quote }}

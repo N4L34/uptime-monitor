@@ -22,6 +22,5 @@ class Settings(BaseSettings):
 
     # Worker
     worker_tick_sec: int = 1  # частота цикла планировщика (не интервал чеков)
-    default_slow_threshold_ms: int = 800
 
 settings = Settings()

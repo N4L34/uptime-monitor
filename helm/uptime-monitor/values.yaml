@@ -16,7 +16,6 @@ config:
   ttlLastStatusSec: "120"
   ttlFailcountSec: "300"
   workerTickSec: "1"
-  defaultSlowThresholdMs: "800"
 
 secret:
   databaseUrl: ""
