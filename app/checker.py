@@ -18,7 +18,8 @@ async def probe(url: str, timeout_ms: int) -> dict:
             resp = await client.get(url)
 
         latency_ms = int((time.perf_counter() - start) * 1000)
-        ok = MIN_AVAILABLE_STATUS_CODE <= resp.status_code < UNAVAILABLE_STATUS_THRESHOLD  # 500-ые скип
+        # Ответы с кодом 5xx считаем сбоем.
+        ok = MIN_AVAILABLE_STATUS_CODE <= resp.status_code < UNAVAILABLE_STATUS_THRESHOLD
 
         return {
             "ok": ok,
