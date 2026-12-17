@@ -29,23 +29,27 @@ def key_last(target_id: int) -> str:
 def key_failcount(target_id: int) -> str:
     return f"target:failcount:{target_id}"
 
-def cache_set_last(r: Redis, target_id: int, payload: dict):
-    r.set(key_last(target_id), json.dumps(payload, ensure_ascii=False), ex=settings.ttl_last_status_sec)
+def cache_set_last(redis_client: Redis, target_id: int, payload: dict):
+    redis_client.set(
+        key_last(target_id),
+        json.dumps(payload, ensure_ascii=False),
+        ex=settings.ttl_last_status_sec,
+    )
 
-def cache_get_last(r: Redis, target_id: int) -> dict | None:
-    raw = r.get(key_last(target_id))
+def cache_get_last(redis_client: Redis, target_id: int) -> dict | None:
+    raw = redis_client.get(key_last(target_id))
     if not raw:
         return None
     return json.loads(raw)
 
-def failcount_inc(r: Redis, target_id: int) -> int:
-    k = key_failcount(target_id)
-    n = r.incr(k)
-    r.expire(k, settings.ttl_failcount_sec)
-    return int(n)
+def failcount_inc(redis_client: Redis, target_id: int) -> int:
+    failcount_key = key_failcount(target_id)
+    failure_count = redis_client.incr(failcount_key)
+    redis_client.expire(failcount_key, settings.ttl_failcount_sec)
+    return int(failure_count)
 
-def failcount_reset(r: Redis, target_id: int):
-    r.delete(key_failcount(target_id))
+def failcount_reset(redis_client: Redis, target_id: int):
+    redis_client.delete(key_failcount(target_id))
 
 def now_iso():
     return datetime.now(timezone.utc).isoformat()
