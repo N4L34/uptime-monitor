@@ -14,7 +14,7 @@ async def probe(url: str, timeout_ms: int) -> dict:
             resp = await client.get(url)
 
         latency_ms = int((time.perf_counter() - start) * 1000)
-        ok = 200 <= resp.status_code < 500  # 5xx считаем падением, 4xx — “ответ есть”
+        ok = 200 <= resp.status_code < 500  # 500-ые скип
 
         return {
             "ok": ok,
