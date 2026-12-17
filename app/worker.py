@@ -1,5 +1,5 @@
 import asyncio
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from prometheus_client import start_http_server
 
@@ -36,13 +36,34 @@ METRICS_PORT = 9101
 def utcnow():
     return datetime.now(timezone.utc)
 
-async def run_once(db: Session, redis_client):
-    # Проверяем только включённые цели.
-    targets = db.execute(
-        select(Target).where(Target.enabled.is_(True))
-    ).scalars().all()
 
-    UPTIME_TARGETS_ENABLED.set(len(targets))
+def _is_check_due(last_check_at: datetime | None, interval_sec: int, now: datetime) -> bool:
+    if last_check_at is None:
+        return True
+    if last_check_at.tzinfo is None:
+        last_check_at = last_check_at.replace(tzinfo=timezone.utc)
+    return now - last_check_at >= timedelta(seconds=interval_sec)
+
+
+async def run_once(db: Session, redis_client):
+    latest_check = (
+        select(Check.ts)
+        .where(Check.target_id == Target.id)
+        .order_by(Check.ts.desc())
+        .limit(1)
+        .scalar_subquery()
+    )
+    enabled_targets = db.execute(
+        select(Target, latest_check).where(Target.enabled.is_(True))
+    ).all()
+    now = utcnow()
+    targets = [
+        target
+        for target, last_check_at in enabled_targets
+        if _is_check_due(last_check_at, target.interval_sec, now)
+    ]
+
+    UPTIME_TARGETS_ENABLED.set(len(enabled_targets))
     UPTIME_WORKER_TARGETS_PER_CYCLE.set(len(targets))
 
     sem = asyncio.Semaphore(MAX_CONCURRENT_CHECKS)
@@ -65,6 +86,7 @@ async def run_once(db: Session, redis_client):
         try:
             check_record = Check(
                 target_id=target.id,
+                ts=utcnow(),
                 ok=result["ok"],
                 status_code=result["status_code"],
                 latency_ms=result["latency_ms"],
