@@ -2,6 +2,10 @@ import time
 import httpx
 
 
+MIN_AVAILABLE_STATUS_CODE = 200
+UNAVAILABLE_STATUS_THRESHOLD = 500
+
+
 async def probe(url: str, timeout_ms: int) -> dict:
     timeout = timeout_ms / 1000.0
     start = time.perf_counter()
@@ -14,7 +18,7 @@ async def probe(url: str, timeout_ms: int) -> dict:
             resp = await client.get(url)
 
         latency_ms = int((time.perf_counter() - start) * 1000)
-        ok = 200 <= resp.status_code < 500  # 500-ые скип
+        ok = MIN_AVAILABLE_STATUS_CODE <= resp.status_code < UNAVAILABLE_STATUS_THRESHOLD  # 500-ые скип
 
         return {
             "ok": ok,
