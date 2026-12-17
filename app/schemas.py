@@ -1,18 +1,26 @@
-from pydantic import BaseModel, HttpUrl, Field
 from datetime import datetime
+from typing import Annotated
+
+from pydantic import BaseModel, HttpUrl, Field
+
+
+TargetName = Annotated[str, Field(min_length=1, max_length=200)]
+TargetIntervalSeconds = Annotated[int, Field(ge=5, le=3600)]
+TargetTimeoutMilliseconds = Annotated[int, Field(ge=200, le=30000)]
+
 
 class TargetCreate(BaseModel):
-    name: str = Field(min_length=1, max_length=200)
+    name: TargetName
     url: HttpUrl
-    interval_sec: int = Field(default=30, ge=5, le=3600)
-    timeout_ms: int = Field(default=3000, ge=200, le=30000)
+    interval_sec: TargetIntervalSeconds = 30
+    timeout_ms: TargetTimeoutMilliseconds = 3000
     enabled: bool = True
 
 class TargetUpdate(BaseModel):
-    name: str | None = Field(default=None, min_length=1, max_length=200)
+    name: TargetName | None = None
     url: HttpUrl | None = None
-    interval_sec: int | None = Field(default=None, ge=5, le=3600)
-    timeout_ms: int | None = Field(default=None, ge=200, le=30000)
+    interval_sec: TargetIntervalSeconds | None = None
+    timeout_ms: TargetTimeoutMilliseconds | None = None
     enabled: bool | None = None
 
 class TargetOut(BaseModel):
