@@ -6,6 +6,8 @@ from redis import Redis
 
 from .config import settings
 
+REDIS_SOCKET_TIMEOUT_SEC = 0.5
+
 def _sentinel_hosts():
     parts = [p.strip() for p in settings.redis_sentinel_hosts.split(",") if p.strip()]
     out = []
@@ -17,11 +19,11 @@ def _sentinel_hosts():
 def get_redis_master() -> Redis:
     sentinel = Sentinel(
         _sentinel_hosts(),
-        socket_timeout=0.5,
+        socket_timeout=REDIS_SOCKET_TIMEOUT_SEC,
         password=settings.redis_password,
         db=settings.redis_db,
     )
-    return sentinel.master_for(settings.redis_master_name, socket_timeout=0.5)
+    return sentinel.master_for(settings.redis_master_name, socket_timeout=REDIS_SOCKET_TIMEOUT_SEC)
 
 def key_last(target_id: int) -> str:
     return f"target:last:{target_id}"
