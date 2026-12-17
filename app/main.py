@@ -123,8 +123,12 @@ def update_target(target_id: int, data: TargetUpdate, db: Session = Depends(get_
     if not t:
         raise HTTPException(status_code=404, detail="target not found")
 
-    for k, v in data.model_dump(exclude_unset=True).items():
-        setattr(t, k, str(v) if k == "url" and v is not None else v)
+    for field_name, field_value in data.model_dump(exclude_unset=True).items():
+        setattr(
+            t,
+            field_name,
+            str(field_value) if field_name == "url" and field_value is not None else field_value,
+        )
 
     db.commit()
     db.refresh(t)
@@ -151,25 +155,25 @@ def status_all(db: Session = Depends(get_db)):
         select(Target.id).where(Target.enabled.is_(True))
     ).scalars().all()
 
-    out: list[LastStatus] = []
-    for tid in targets:
-        cached = load_cached_last_status(r, tid)
+    last_statuses: list[LastStatus] = []
+    for target_id in targets:
+        cached = load_cached_last_status(r, target_id)
         if cached:
             UPTIME_CACHE_HITS_TOTAL.inc()
-            out.append(LastStatus(**cached))
+            last_statuses.append(LastStatus(**cached))
             continue
 
         UPTIME_CACHE_MISSES_TOTAL.inc()
         UPTIME_STATUS_FALLBACK_DB_TOTAL.inc()
 
         row = db.execute(
-            select(Check).where(Check.target_id == tid).order_by(desc(Check.ts)).limit(1)
+            select(Check).where(Check.target_id == target_id).order_by(desc(Check.ts)).limit(1)
         ).scalars().first()
 
         if row:
-            out.append(
+            last_statuses.append(
                 LastStatus(
-                    target_id=tid,
+                    target_id=target_id,
                     ts=row.ts,
                     ok=row.ok,
                     status_code=row.status_code,
@@ -178,7 +182,7 @@ def status_all(db: Session = Depends(get_db)):
                 )
             )
 
-    return out
+    return last_statuses
 
 
 @app.get("/status/{target_id}", response_model=LastStatus)
