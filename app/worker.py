@@ -29,6 +29,10 @@ from .redis_cache import (
 )
 from .config import settings
 
+MAX_CONCURRENT_CHECKS = 20
+CHECK_START_DELAY_SEC = 0.3
+METRICS_PORT = 9101
+
 def utcnow():
     return datetime.now(timezone.utc)
 
@@ -41,7 +45,7 @@ async def run_once(db: Session, redis_client):
     UPTIME_TARGETS_ENABLED.set(len(targets))
     UPTIME_WORKER_TARGETS_PER_CYCLE.set(len(targets))
 
-    sem = asyncio.Semaphore(20)
+    sem = asyncio.Semaphore(MAX_CONCURRENT_CHECKS)
 
     async def check_target(target: Target):
         async with sem:
@@ -101,7 +105,7 @@ async def run_once(db: Session, redis_client):
         await check_target(target)
 
     await asyncio.gather(*[
-        delayed_check_target(target, i * 0.3)
+        delayed_check_target(target, i * CHECK_START_DELAY_SEC)
         for i, target in enumerate(targets)
     ])
 
@@ -122,7 +126,7 @@ async def loop():
         await asyncio.sleep(settings.worker_tick_sec)
 
 def main():
-    start_http_server(9101)
+    start_http_server(METRICS_PORT)
     asyncio.run(loop())
 
 if __name__ == "__main__":
