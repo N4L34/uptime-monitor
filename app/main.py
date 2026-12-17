@@ -219,6 +219,7 @@ def status_one(target_id: int, db: Session = Depends(get_db)):
 
 @app.get("/history/{target_id}")
 def history(target_id: int, limit: int = DEFAULT_HISTORY_LIMIT, db: Session = Depends(get_db)):
+    # По умолчанию 100 записей, максимум 1000.
     limit = max(1, min(limit, MAX_HISTORY_LIMIT))
     rows = db.execute(
         select(Check).where(Check.target_id == target_id).order_by(desc(Check.ts)).limit(limit)
