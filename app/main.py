@@ -4,6 +4,7 @@ import logging
 from fastapi import FastAPI, Depends, HTTPException, Request
 from fastapi.responses import Response
 from prometheus_client import generate_latest, CONTENT_TYPE_LATEST
+from redis import Redis
 from sqlalchemy.orm import Session
 from sqlalchemy import select, desc, func
 
@@ -151,47 +152,8 @@ def delete_target(target_id: int, db: Session = Depends(get_db)):
     return {"deleted": True}
 
 
-@app.get("/status", response_model=list[LastStatus])
-def status_all(db: Session = Depends(get_db)):
-    r = get_redis_master()
-    targets = db.execute(
-        select(Target.id).where(Target.enabled.is_(True))
-    ).scalars().all()
-
-    last_statuses: list[LastStatus] = []
-    for target_id in targets:
-        cached = load_cached_last_status(r, target_id)
-        if cached:
-            UPTIME_CACHE_HITS_TOTAL.inc()
-            last_statuses.append(LastStatus(**cached))
-            continue
-
-        UPTIME_CACHE_MISSES_TOTAL.inc()
-        UPTIME_STATUS_FALLBACK_DB_TOTAL.inc()
-
-        row = db.execute(
-            select(Check).where(Check.target_id == target_id).order_by(desc(Check.ts)).limit(1)
-        ).scalars().first()
-
-        if row:
-            last_statuses.append(
-                LastStatus(
-                    target_id=target_id,
-                    ts=row.ts,
-                    ok=row.ok,
-                    status_code=row.status_code,
-                    latency_ms=row.latency_ms,
-                    error=row.error,
-                )
-            )
-
-    return last_statuses
-
-
-@app.get("/status/{target_id}", response_model=LastStatus)
-def status_one(target_id: int, db: Session = Depends(get_db)):
-    r = get_redis_master()
-    cached = load_cached_last_status(r, target_id)
+def _get_last_status(db: Session, redis_client: Redis, target_id: int) -> LastStatus | None:
+    cached = load_cached_last_status(redis_client, target_id)
 
     if cached:
         UPTIME_CACHE_HITS_TOTAL.inc()
@@ -205,7 +167,7 @@ def status_one(target_id: int, db: Session = Depends(get_db)):
     ).scalars().first()
 
     if not row:
-        raise HTTPException(status_code=404, detail="no checks yet")
+        return None
 
     return LastStatus(
         target_id=target_id,
@@ -215,6 +177,31 @@ def status_one(target_id: int, db: Session = Depends(get_db)):
         latency_ms=row.latency_ms,
         error=row.error,
     )
+
+
+@app.get("/status", response_model=list[LastStatus])
+def status_all(db: Session = Depends(get_db)):
+    redis_client = get_redis_master()
+    target_ids = db.execute(
+        select(Target.id).where(Target.enabled.is_(True))
+    ).scalars().all()
+
+    last_statuses: list[LastStatus] = []
+    for target_id in target_ids:
+        status = _get_last_status(db, redis_client, target_id)
+        if status is not None:
+            last_statuses.append(status)
+
+    return last_statuses
+
+
+@app.get("/status/{target_id}", response_model=LastStatus)
+def status_one(target_id: int, db: Session = Depends(get_db)):
+    redis_client = get_redis_master()
+    status = _get_last_status(db, redis_client, target_id)
+    if status is None:
+        raise HTTPException(status_code=404, detail="no checks yet")
+    return status
 
 
 @app.get("/history/{target_id}")
