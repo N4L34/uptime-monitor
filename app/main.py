@@ -22,6 +22,9 @@ from .metrics import (
     UPTIME_TARGETS_ENABLED,
 )
 
+DEFAULT_HISTORY_LIMIT = 100
+MAX_HISTORY_LIMIT = 1000
+
 app = FastAPI(title="Uptime Monitor")
 logger = logging.getLogger(__name__)
 
@@ -215,9 +218,8 @@ def status_one(target_id: int, db: Session = Depends(get_db)):
 
 
 @app.get("/history/{target_id}")
-def history(target_id: int, limit: int = 100, db: Session = Depends(get_db)):
-    # Ограничиваем количество записей до 100
-    limit = max(1, min(limit, 1000))
+def history(target_id: int, limit: int = DEFAULT_HISTORY_LIMIT, db: Session = Depends(get_db)):
+    limit = max(1, min(limit, MAX_HISTORY_LIMIT))
     rows = db.execute(
         select(Check).where(Check.target_id == target_id).order_by(desc(Check.ts)).limit(limit)
     ).scalars().all()
